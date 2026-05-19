@@ -3,12 +3,16 @@ const { getDb } = require('../config/database');
 const { sendResultEmail } = require('./examController');
 
 const ADMIN_EMAILS = ['teacherjohn.dam@gmail.com', 'huydamn200@gmail.com'];
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123456';
 const JWT_SECRET = process.env.JWT_SECRET || 'ielts-secret-key';
 
 function login(req, res) {
-  const { email } = req.body;
+  const { email, password } = req.body;
   if (!email || !ADMIN_EMAILS.includes(email.toLowerCase())) {
-    return res.status(403).json({ error: 'Unauthorized email' });
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+  if (!password || password !== ADMIN_PASSWORD) {
+    return res.status(401).json({ error: 'Invalid email or password' });
   }
   const token = jwt.sign({ email, role: 'admin' }, JWT_SECRET, { expiresIn: '24h' });
   res.json({ token, email });

@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
 
 export default function RegisterModal({ onRegister }) {
   const [form, setForm] = useState({ name: '', email: '', dob: '' });
+  const navigate = useNavigate();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -95,6 +97,16 @@ export default function RegisterModal({ onRegister }) {
           >
             {loading ? 'Starting…' : 'Start Test'}
           </button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+            >
+              For Administrators →
+            </button>
+          </div>
         </form>
       </div>
     </div>

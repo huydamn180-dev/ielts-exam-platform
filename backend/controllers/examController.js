@@ -4,7 +4,7 @@ const { getDb } = require('../config/database');
 const { gradeSubmission } = require('../utils/grading');
 const { READING_ANSWERS, LISTENING_ANSWERS } = require('../utils/answerKeys');
 
-sgMail.setApiKey(process.env.SENDGRID_API_KEY);
+// API key is set inside sendResultEmail so it's always read fresh from env
 
 function getAdminEmails() {
   return (process.env.ADMIN_EMAILS || 'teacherjohn.dam@gmail.com,huydamn200@gmail.com')
@@ -122,13 +122,30 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
 </body>
 </html>`;
 
-  const adminEmails = getAdminEmails();
-  await sgMail.sendMultiple({
-    to: adminEmails,
-    from: 'teacherjohn.dam@gmail.com',
-    subject: `IELTS Results - ${name} - ${graded.totalScore ?? 0}/80`,
-    html,
-  });
+  const apiKey = process.env.SENDGRID_API_KEY || '';
+  console.log('SENDGRID_API_KEY present:', !!apiKey);
+  console.log('SENDGRID_API_KEY starts with SG.:', apiKey.startsWith('SG.'));
+  console.log('SENDGRID_API_KEY length:', apiKey.length);
+  sgMail.setApiKey(apiKey);
+
+  const adminEmails = ['huydamn180@gmail.com']; // TEMP: testing single verified address
+  console.log('About to send email to:', adminEmails);
+
+  try {
+    const response = await sgMail.sendMultiple({
+      to: adminEmails,
+      from: 'huydamn180@gmail.com',
+      subject: `IELTS Results - ${name} - ${graded.totalScore ?? 0}/80`,
+      html,
+    });
+    console.log('Email sent successfully. Status:', response[0].statusCode);
+  } catch (err) {
+    console.error('Email failed:', err.message);
+    console.error('SendGrid error:', err);
+    console.error('Error code:', err.code);
+    console.error('Response:', err.response?.body);
+    throw err;
+  }
 }
 
 module.exports = { register, submit, sendResultEmail };
