@@ -1,10 +1,8 @@
 const { v4: uuidv4 } = require('uuid');
 const sgMail = require('@sendgrid/mail');
-const { getDb } = require('../config/database');
+const { pool } = require('../config/database');
 const { gradeSubmission } = require('../utils/grading');
 const { READING_ANSWERS, LISTENING_ANSWERS } = require('../utils/answerKeys');
-
-// API key is set inside sendResultEmail so it's always read fresh from env
 
 function getAdminEmails() {
   return (process.env.ADMIN_EMAILS || 'teacherjohn.dam@gmail.com,huydamn200@gmail.com')
@@ -12,14 +10,9 @@ function getAdminEmails() {
 }
 
 function register(req, res) {
-  try {
-    const { name, email, dob } = req.body;
-    if (!name || !email) return res.status(400).json({ error: 'Name and email required' });
-    const sessionId = uuidv4();
-    res.json({ sessionId, message: 'Registration successful' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  const { name, email, dob } = req.body;
+  if (!name || !email) return res.status(400).json({ error: 'Name and email required' });
+  res.json({ sessionId: uuidv4(), message: 'Registration successful' });
 }
 
 async function submit(req, res) {
@@ -29,21 +22,21 @@ async function submit(req, res) {
 
     const graded = gradeSubmission(answers);
     const uuid = uuidv4();
-    const db = getDb();
 
-    db.prepare(`
-      INSERT INTO submissions (uuid, name, email, dob, readingScore, listeningScore, totalScore, timeUsed, answers_json, show_answers)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `).run(uuid, name, email, dob || null, graded.readingScore, graded.listeningScore, graded.totalScore, timeUsed || '', JSON.stringify({ answers, graded }));
+    await pool.query(
+      `INSERT INTO submissions (uuid, name, email, dob, reading_score, listening_score, total_score, time_used, answers_json, show_answers)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)`,
+      [uuid, name, email, dob || null, graded.readingScore, graded.listeningScore, graded.totalScore, timeUsed || '', JSON.stringify({ answers, graded })]
+    );
 
-    const row = db.prepare('SELECT id FROM submissions WHERE uuid = ?').get(uuid);
+    const { rows } = await pool.query('SELECT id FROM submissions WHERE uuid = $1', [uuid]);
 
     sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers: true })
       .catch(err => console.error('Email send failed:', err.message));
 
     res.json({
       success: true,
-      studentId: row.id,
+      studentId: rows[0].id,
       message: 'Submission received. Results have been sent to your teacher.',
     });
   } catch (err) {
@@ -61,10 +54,9 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
       const num = q.replace('q', '');
       const color = isCorrect ? '#16a34a' : '#dc2626';
       const mark = isCorrect ? '✓' : '✗';
-      let wrongNote = '';
-      if (!isCorrect && showAnswers) {
-        wrongNote = `<span style="color:#6b7280"> → Correct: <strong>${correct}</strong></span>`;
-      }
+      const wrongNote = !isCorrect && showAnswers
+        ? `<span style="color:#6b7280"> → Correct: <strong>${correct}</strong></span>`
+        : '';
       return `<tr>
         <td style="padding:3px 8px;color:#6b7280;font-size:13px;">Q${num}</td>
         <td style="padding:3px 8px;font-size:13px;">${student || '<em style="color:#9ca3af">blank</em>'}${wrongNote}</td>
@@ -72,9 +64,6 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
       </tr>`;
     }).join('');
   }
-
-  const readingRows = buildRows(graded.readingResults || {});
-  const listeningRows = buildRows(graded.listeningResults || {});
 
   const html = `
 <!DOCTYPE html>
@@ -92,7 +81,6 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
         <tr><td style="padding:4px 0;color:#6b7280;font-size:13px;">DOB</td><td>${dob || 'N/A'}</td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;font-size:13px;">Time Used</td><td>${timeUsed || 'N/A'}</td></tr>
       </table>
-
       <div style="display:flex;gap:12px;margin-bottom:24px;">
         <div style="flex:1;background:#eff6ff;border-radius:8px;padding:16px;text-align:center;">
           <div style="font-size:28px;font-weight:bold;color:#2563b0;">${graded.totalScore ?? '—'}/80</div>
@@ -107,15 +95,13 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
           <div style="color:#6b7280;font-size:13px;">Listening</div>
         </div>
       </div>
-
       <h3 style="margin:0 0 8px;color:#1e3a5f;font-size:15px;">Reading — ${graded.readingScore ?? '—'}/40</h3>
       <table style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:13px;">
-        ${readingRows}
+        ${buildRows(graded.readingResults || {})}
       </table>
-
       <h3 style="margin:0 0 8px;color:#1e3a5f;font-size:15px;">Listening — ${graded.listeningScore ?? '—'}/40</h3>
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
-        ${listeningRows}
+        ${buildRows(graded.listeningResults || {})}
       </table>
     </div>
   </div>
@@ -123,29 +109,18 @@ async function sendResultEmail({ name, email, dob, timeUsed, graded, showAnswers
 </html>`;
 
   const apiKey = process.env.SENDGRID_API_KEY || '';
-  console.log('SENDGRID_API_KEY present:', !!apiKey);
-  console.log('SENDGRID_API_KEY starts with SG.:', apiKey.startsWith('SG.'));
-  console.log('SENDGRID_API_KEY length:', apiKey.length);
   sgMail.setApiKey(apiKey);
 
-  const adminEmails = ['huydamn180@gmail.com']; // TEMP: testing single verified address
-  console.log('About to send email to:', adminEmails);
+  const adminEmails = getAdminEmails();
+  console.log('Sending email to:', adminEmails);
 
-  try {
-    const response = await sgMail.sendMultiple({
-      to: adminEmails,
-      from: 'huydamn180@gmail.com',
-      subject: `IELTS Results - ${name} - ${graded.totalScore ?? 0}/80`,
-      html,
-    });
-    console.log('Email sent successfully. Status:', response[0].statusCode);
-  } catch (err) {
-    console.error('Email failed:', err.message);
-    console.error('SendGrid error:', err);
-    console.error('Error code:', err.code);
-    console.error('Response:', err.response?.body);
-    throw err;
-  }
+  const response = await sgMail.sendMultiple({
+    to: adminEmails,
+    from: 'huydamn180@gmail.com',
+    subject: `IELTS Results - ${name} - ${graded.totalScore ?? 0}/80`,
+    html,
+  });
+  console.log('Email sent. Status:', response[0].statusCode);
 }
 
 module.exports = { register, submit, sendResultEmail };

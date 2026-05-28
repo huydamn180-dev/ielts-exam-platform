@@ -1,43 +1,39 @@
-const { DatabaseSync } = require('node:sqlite');
-const path = require('path');
+const { Pool } = require('pg');
 
-const DB_PATH = path.join(__dirname, '..', 'ielts.db');
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost') && !process.env.DATABASE_URL.includes('127.0.0.1')
+    ? { rejectUnauthorized: false }
+    : false,
+});
 
-let db;
-
-function getDb() {
-  if (!db) {
-    db = new DatabaseSync(DB_PATH);
-    initTables(db);
-  }
-  return db;
-}
-
-function initTables(db) {
-  db.exec(`
+async function initTables() {
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS submissions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      uuid TEXT UNIQUE,
+      id SERIAL PRIMARY KEY,
+      uuid TEXT UNIQUE NOT NULL,
       name TEXT NOT NULL,
       email TEXT NOT NULL,
       dob TEXT,
-      timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-      readingScore INTEGER,
-      listeningScore INTEGER,
-      totalScore INTEGER,
-      timeUsed TEXT,
+      timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      reading_score INTEGER DEFAULT 0,
+      listening_score INTEGER DEFAULT 0,
+      total_score INTEGER DEFAULT 0,
+      time_used TEXT,
       answers_json TEXT,
       show_answers INTEGER DEFAULT 1
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      email TEXT NOT NULL,
-      token TEXT UNIQUE,
-      expires_at DATETIME,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
+    )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      token TEXT UNIQUE NOT NULL,
+      expires_at TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  console.log('Database tables ready');
 }
 
-module.exports = { getDb };
+module.exports = { pool, initTables };

@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { getDb } = require('../config/database');
+const { pool } = require('../config/database');
 const { sendResultEmail } = require('./examController');
 
 const ADMIN_EMAILS = ['teacherjohn.dam@gmail.com', 'huydamn200@gmail.com'];
@@ -30,27 +30,45 @@ function requireAdmin(req, res, next) {
   }
 }
 
-function getResults(req, res) {
+async function getResults(req, res) {
   try {
-    const db = getDb();
-    const rows = db.prepare(`
-      SELECT id, uuid, name, email, dob, timestamp, readingScore, listeningScore, totalScore, timeUsed, show_answers
+    const { rows } = await pool.query(`
+      SELECT id, uuid, name, email, dob, timestamp,
+             reading_score AS "readingScore",
+             listening_score AS "listeningScore",
+             total_score AS "totalScore",
+             time_used AS "timeUsed",
+             show_answers
       FROM submissions ORDER BY timestamp DESC
-    `).all();
+    `);
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 }
 
-function getStudent(req, res) {
+async function getStudent(req, res) {
   try {
     const { id } = req.params;
-    const db = getDb();
-    const row = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id);
-    if (!row) return res.status(404).json({ error: 'Not found' });
+    const { rows } = await pool.query('SELECT * FROM submissions WHERE id = $1', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const row = rows[0];
     const parsed = JSON.parse(row.answers_json || '{}');
-    res.json({ ...row, answers: parsed.answers || {}, graded: parsed.graded || {} });
+    res.json({
+      id: row.id,
+      uuid: row.uuid,
+      name: row.name,
+      email: row.email,
+      dob: row.dob,
+      timestamp: row.timestamp,
+      readingScore: row.reading_score,
+      listeningScore: row.listening_score,
+      totalScore: row.total_score,
+      timeUsed: row.time_used,
+      show_answers: row.show_answers,
+      answers: parsed.answers || {},
+      graded: parsed.graded || {},
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -59,19 +77,19 @@ function getStudent(req, res) {
 async function toggleAnswers(req, res) {
   try {
     const { id } = req.params;
-    const db = getDb();
-    const row = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id);
-    if (!row) return res.status(404).json({ error: 'Not found' });
+    const { rows } = await pool.query('SELECT * FROM submissions WHERE id = $1', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const row = rows[0];
 
     const newVal = row.show_answers ? 0 : 1;
-    db.prepare('UPDATE submissions SET show_answers = ? WHERE id = ?').run(newVal, id);
+    await pool.query('UPDATE submissions SET show_answers = $1 WHERE id = $2', [newVal, id]);
 
     const parsed = JSON.parse(row.answers_json || '{}');
     sendResultEmail({
       name: row.name,
       email: row.email,
       dob: row.dob,
-      timeUsed: row.timeUsed,
+      timeUsed: row.time_used,
       graded: parsed.graded || {},
       showAnswers: newVal === 1,
     }).catch(err => console.error('Email send failed:', err.message));
