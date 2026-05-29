@@ -7,7 +7,7 @@ import QuestionRenderer from '../components/QuestionRenderer';
 import { PASSAGES } from '../data/readingContent';
 import { RECORDINGS } from '../data/listeningContent';
 
-const TOTAL_SECONDS = 60 * 60;
+const SECTION_SECONDS = 60 * 60;
 
 export default function ExamPage({ student, onSubmitted }) {
   const [section, setSection] = useState('reading'); // 'reading' | 'listening'
@@ -15,7 +15,8 @@ export default function ExamPage({ student, onSubmitted }) {
   const [activeRecording, setActiveRecording] = useState(0);
   const [answers, setAnswers] = useState({});
   const [flagged, setFlagged] = useState(new Set());
-  const [secondsLeft, setSecondsLeft] = useState(TOTAL_SECONDS);
+  const [readingSecondsLeft, setReadingSecondsLeft] = useState(SECTION_SECONDS);
+  const [listeningSecondsLeft, setListeningSecondsLeft] = useState(SECTION_SECONDS);
   const [currentQ, setCurrentQ] = useState(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showMobilePassage, setShowMobilePassage] = useState(false);
@@ -74,7 +75,11 @@ export default function ExamPage({ student, onSubmitted }) {
     }
   }
 
-  function onTimerExpire() {
+  function onReadingTimerExpire() {
+    setSection('listening');
+  }
+
+  function onListeningTimerExpire() {
     doSubmit();
   }
 
@@ -166,7 +171,21 @@ export default function ExamPage({ student, onSubmitted }) {
           <p className="text-blue-200 text-xs">{student.name}</p>
         </div>
         <div className="flex items-center gap-4">
-          <Timer secondsLeft={secondsLeft} setSecondsLeft={setSecondsLeft} onExpire={onTimerExpire} />
+          {section === 'reading' ? (
+            <Timer
+              secondsLeft={readingSecondsLeft}
+              setSecondsLeft={setReadingSecondsLeft}
+              onExpire={onReadingTimerExpire}
+              running={section === 'reading'}
+            />
+          ) : (
+            <Timer
+              secondsLeft={listeningSecondsLeft}
+              setSecondsLeft={setListeningSecondsLeft}
+              onExpire={onListeningTimerExpire}
+              running={section === 'listening'}
+            />
+          )}
           <button
             onClick={() => setShowSubmitModal(true)}
             className="bg-white text-[#2563b0] font-semibold px-4 py-1.5 rounded-lg text-sm hover:bg-blue-50 transition-colors"
@@ -311,6 +330,8 @@ export default function ExamPage({ student, onSubmitted }) {
             <p className="text-gray-600 text-sm mb-4">
               You have answered <strong>{answeredReading}/40</strong> reading and{' '}
               <strong>{answeredListening}/40</strong> listening questions.
+              Time remaining — Reading: <strong>{String(Math.floor(readingSecondsLeft/60)).padStart(2,'0')}:{String(readingSecondsLeft%60).padStart(2,'0')}</strong>,
+              Listening: <strong>{String(Math.floor(listeningSecondsLeft/60)).padStart(2,'0')}:{String(listeningSecondsLeft%60).padStart(2,'0')}</strong>.
               {(answeredReading < 40 || answeredListening < 40) && (
                 <span className="text-amber-600"> Some questions are unanswered.</span>
               )}

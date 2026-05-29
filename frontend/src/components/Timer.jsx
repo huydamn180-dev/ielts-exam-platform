@@ -1,9 +1,13 @@
 import { useEffect, useRef } from 'react';
 
-export default function Timer({ secondsLeft, setSecondsLeft, onExpire }) {
+export default function Timer({ secondsLeft, setSecondsLeft, onExpire, running = true }) {
   const intervalRef = useRef(null);
 
   useEffect(() => {
+    if (!running) {
+      clearInterval(intervalRef.current);
+      return;
+    }
     intervalRef.current = setInterval(() => {
       setSecondsLeft(prev => {
         if (prev <= 1) {
@@ -15,7 +19,7 @@ export default function Timer({ secondsLeft, setSecondsLeft, onExpire }) {
       });
     }, 1000);
     return () => clearInterval(intervalRef.current);
-  }, []);
+  }, [running]);
 
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;

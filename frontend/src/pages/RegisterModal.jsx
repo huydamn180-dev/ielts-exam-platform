@@ -84,7 +84,8 @@ export default function RegisterModal({ onRegister }) {
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-800">
             <p className="font-semibold mb-1">Test Instructions:</p>
             <ul className="list-disc list-inside space-y-0.5">
-              <li>60 minutes total (Reading + Listening combined)</li>
+              <li>60 minutes per section (120 minutes total)</li>
+              <li>Reading timer pauses when you switch to Listening</li>
               <li>40 questions per section — 80 total</li>
               <li>Timer starts immediately after registration</li>
               <li>Do not close or refresh the browser</li>
