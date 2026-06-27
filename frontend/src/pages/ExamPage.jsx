@@ -10,7 +10,8 @@ import { RECORDINGS } from '../data/listeningContent';
 const SECTION_SECONDS = 60 * 60;
 
 export default function ExamPage({ student, onSubmitted }) {
-  const [section, setSection] = useState('reading'); // 'reading' | 'listening'
+  const [section, setSection] = useState('reading');
+  const [readingDone, setReadingDone] = useState(false);
   const [activePassage, setActivePassage] = useState(0);
   const [activeRecording, setActiveRecording] = useState(0);
   const [answers, setAnswers] = useState({});
@@ -19,6 +20,8 @@ export default function ExamPage({ student, onSubmitted }) {
   const [listeningSecondsLeft, setListeningSecondsLeft] = useState(SECTION_SECONDS);
   const [currentQ, setCurrentQ] = useState(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [showFinishReadingModal, setShowFinishReadingModal] = useState(false);
+  const [showReadingExpiredModal, setShowReadingExpiredModal] = useState(false);
   const [showMobilePassage, setShowMobilePassage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -51,9 +54,25 @@ export default function ExamPage({ student, onSubmitted }) {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
+  function proceedToListening() {
+    setReadingDone(true);
+    setSection('listening');
+    setShowFinishReadingModal(false);
+    setShowReadingExpiredModal(false);
+  }
+
+  function onReadingTimerExpire() {
+    setShowReadingExpiredModal(true);
+  }
+
+  function onListeningTimerExpire() {
+    doSubmit();
+  }
+
   async function doSubmit() {
     setSubmitting(true);
     setSubmitError('');
+    setShowSubmitModal(false);
     try {
       const res = await apiFetch('/api/submit', {
         method: 'POST',
@@ -73,14 +92,6 @@ export default function ExamPage({ student, onSubmitted }) {
       setSubmitError(err.message);
       setSubmitting(false);
     }
-  }
-
-  function onReadingTimerExpire() {
-    setSection('listening');
-  }
-
-  function onListeningTimerExpire() {
-    doSubmit();
   }
 
   const answeredReading = Object.keys(answers).filter(k => k.startsWith('reading_') && answers[k] !== '').length;
@@ -171,48 +182,58 @@ export default function ExamPage({ student, onSubmitted }) {
           <p className="text-blue-200 text-xs">{student.name}</p>
         </div>
         <div className="flex items-center gap-4">
-          {section === 'reading' ? (
-            <Timer
-              secondsLeft={readingSecondsLeft}
-              setSecondsLeft={setReadingSecondsLeft}
-              onExpire={onReadingTimerExpire}
-              running={section === 'reading'}
-            />
+          <div className="text-right">
+            <p className="text-blue-200 text-xs mb-0.5">
+              {section === 'reading' ? 'Reading' : 'Listening'}
+            </p>
+            {section === 'reading' ? (
+              <Timer
+                secondsLeft={readingSecondsLeft}
+                setSecondsLeft={setReadingSecondsLeft}
+                onExpire={onReadingTimerExpire}
+                running={!readingDone}
+              />
+            ) : (
+              <Timer
+                secondsLeft={listeningSecondsLeft}
+                setSecondsLeft={setListeningSecondsLeft}
+                onExpire={onListeningTimerExpire}
+                running={readingDone}
+              />
+            )}
+          </div>
+          {section === 'reading' && !readingDone ? (
+            <button
+              onClick={() => setShowFinishReadingModal(true)}
+              className="bg-white text-[#2563b0] font-semibold px-4 py-1.5 rounded-lg text-sm hover:bg-blue-50 transition-colors"
+            >
+              Finish Reading →
+            </button>
           ) : (
-            <Timer
-              secondsLeft={listeningSecondsLeft}
-              setSecondsLeft={setListeningSecondsLeft}
-              onExpire={onListeningTimerExpire}
-              running={section === 'listening'}
-            />
+            <button
+              onClick={() => setShowSubmitModal(true)}
+              className="bg-white text-[#2563b0] font-semibold px-4 py-1.5 rounded-lg text-sm hover:bg-blue-50 transition-colors"
+            >
+              Submit
+            </button>
           )}
-          <button
-            onClick={() => setShowSubmitModal(true)}
-            className="bg-white text-[#2563b0] font-semibold px-4 py-1.5 rounded-lg text-sm hover:bg-blue-50 transition-colors"
-          >
-            Submit
-          </button>
         </div>
       </header>
 
       {/* Section tabs */}
       <div className="bg-white border-b border-gray-200 px-4 flex items-center gap-1 py-2">
-        <button
-          onClick={() => setSection('reading')}
-          className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-            section === 'reading' ? 'bg-[#2563b0] text-white' : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
+        <div className={`px-4 py-1.5 rounded-lg text-sm font-medium ${
+          section === 'reading' ? 'bg-[#2563b0] text-white' : 'text-gray-400 bg-gray-100'
+        }`}>
           Reading ({answeredReading}/40)
-        </button>
-        <button
-          onClick={() => setSection('listening')}
-          className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-            section === 'listening' ? 'bg-[#2563b0] text-white' : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
+          {readingDone && <span className="ml-1 text-xs">✓</span>}
+        </div>
+        <div className={`px-4 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1 ${
+          section === 'listening' ? 'bg-[#2563b0] text-white' : readingDone ? 'text-gray-600 bg-gray-100' : 'text-gray-300 bg-gray-50'
+        }`}>
           Listening ({answeredListening}/40)
-        </button>
+          {!readingDone && <span className="text-xs ml-1">🔒</span>}
+        </div>
       </div>
 
       {/* Main content */}
@@ -232,7 +253,6 @@ export default function ExamPage({ student, onSubmitted }) {
                   {p.title.split(':')[0]}
                 </button>
               ))}
-              {/* Mobile toggle */}
               <button
                 onClick={() => setShowMobilePassage(p => !p)}
                 className="ml-auto md:hidden text-xs text-blue-600 underline"
@@ -240,9 +260,7 @@ export default function ExamPage({ student, onSubmitted }) {
                 {showMobilePassage ? 'Show Questions' : 'Show Passage'}
               </button>
             </div>
-            {/* Split view */}
             <div className="flex-1 flex overflow-hidden gap-0">
-              {/* Passage */}
               <div className={`${showMobilePassage ? 'flex' : 'hidden'} md:flex flex-1 flex-col overflow-hidden border-r border-gray-200`}>
                 <div className="flex-1 overflow-y-auto scroll-panel p-4 bg-white">
                   <h2 className="text-base font-bold text-gray-900 mb-4">{PASSAGES[activePassage].title}</h2>
@@ -252,7 +270,6 @@ export default function ExamPage({ student, onSubmitted }) {
                   />
                 </div>
               </div>
-              {/* Questions */}
               <div className={`${showMobilePassage ? 'hidden' : 'flex'} md:flex flex-col w-full md:w-[480px] lg:w-[520px] flex-shrink-0 overflow-hidden`}>
                 <div className="p-3 border-b border-gray-200 bg-gray-50">
                   <ProgressTracker
@@ -271,7 +288,6 @@ export default function ExamPage({ student, onSubmitted }) {
           </div>
         ) : (
           <div className="flex-1 flex overflow-hidden">
-            {/* Recording list */}
             <div className="hidden md:flex flex-col w-48 border-r border-gray-200 bg-gray-50 overflow-y-auto">
               {RECORDINGS.map((r, i) => (
                 <button
@@ -285,7 +301,6 @@ export default function ExamPage({ student, onSubmitted }) {
                 </button>
               ))}
             </div>
-            {/* Recording mobile tabs */}
             <div className="flex md:hidden bg-white border-b border-gray-200 px-2 py-1 gap-1 flex-shrink-0 overflow-x-auto w-full fixed top-[100px]">
               {RECORDINGS.map((r, i) => (
                 <button
@@ -299,7 +314,6 @@ export default function ExamPage({ student, onSubmitted }) {
                 </button>
               ))}
             </div>
-            {/* Questions + audio */}
             <div className="flex-1 flex flex-col overflow-hidden">
               <div className="p-3 border-b border-gray-200 bg-gray-50">
                 <div className="mb-3">
@@ -322,6 +336,54 @@ export default function ExamPage({ student, onSubmitted }) {
         )}
       </div>
 
+      {/* Finish Reading confirmation modal */}
+      {showFinishReadingModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-6">
+            <h2 className="text-xl font-bold text-gray-900 mb-2">Finish Reading?</h2>
+            <p className="text-gray-600 text-sm mb-1">
+              You have answered <strong>{answeredReading}/40</strong> reading questions.
+            </p>
+            <p className="text-amber-700 text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+              You cannot return to Reading once you proceed. Your remaining reading time will not carry over.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowFinishReadingModal(false)}
+                className="flex-1 border border-gray-300 text-gray-700 py-2 rounded-lg font-medium hover:bg-gray-50 transition-colors"
+              >
+                Keep Reading
+              </button>
+              <button
+                onClick={proceedToListening}
+                className="flex-1 bg-[#2563b0] text-white py-2 rounded-lg font-medium hover:bg-[#1a3c6e] transition-colors"
+              >
+                Proceed to Listening →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reading time expired modal */}
+      {showReadingExpiredModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-6 text-center">
+            <div className="text-4xl mb-3">⏰</div>
+            <h2 className="text-xl font-bold text-gray-900 mb-2">Reading Time is Up!</h2>
+            <p className="text-gray-600 text-sm mb-4">
+              Your 60-minute reading time has ended. You will now proceed to the Listening section.
+            </p>
+            <button
+              onClick={proceedToListening}
+              className="w-full bg-[#2563b0] text-white py-2 rounded-lg font-medium hover:bg-[#1a3c6e] transition-colors"
+            >
+              Start Listening →
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Submit modal */}
       {showSubmitModal && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
@@ -330,8 +392,6 @@ export default function ExamPage({ student, onSubmitted }) {
             <p className="text-gray-600 text-sm mb-4">
               You have answered <strong>{answeredReading}/40</strong> reading and{' '}
               <strong>{answeredListening}/40</strong> listening questions.
-              Time remaining — Reading: <strong>{String(Math.floor(readingSecondsLeft/60)).padStart(2,'0')}:{String(readingSecondsLeft%60).padStart(2,'0')}</strong>,
-              Listening: <strong>{String(Math.floor(listeningSecondsLeft/60)).padStart(2,'0')}:{String(listeningSecondsLeft%60).padStart(2,'0')}</strong>.
               {(answeredReading < 40 || answeredListening < 40) && (
                 <span className="text-amber-600"> Some questions are unanswered.</span>
               )}
